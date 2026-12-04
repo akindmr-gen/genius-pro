@@ -1,12 +1,13 @@
 "use client";
 import { use, useState } from "react";
 import { notFound, useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Columns3, Construction, Download, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
 import { findPage } from "@/lib/nav";
 import { useI18n } from "@/lib/i18n";
 import { DataTable, Pager, get } from "@/components/data-table";
+import { RequestForm } from "@/components/forms";
 import { Button, Card, Input, PageHeader, cx } from "@/components/ui";
 
 /** Menüdeki her sayfa için genel liste görünümü (nav.ts içindeki tanımdan üretilir) */
@@ -27,7 +28,40 @@ export default function GenericPage({ params }: { params: Promise<{ slug: string
     enabled: !!page?.endpoint,
     refetchInterval: auto ? 30_000 : false,
   });
+  const qc = useQueryClient();
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [err, setErr] = useState("");
+  const mutate = useMutation({
+    mutationFn: ({ path, method, body }: { path: string; method: string; body: unknown }) => api(path, { method, body: JSON.stringify(body) }),
+    onSuccess: () => { setErr(""); qc.invalidateQueries({ queryKey: [page?.endpoint] }); },
+    onError: (e: Error) => setErr(e.message),
+  });
   if (!page) notFound();
+  const fill = (path: string, r: any) => path.replace(":id", encodeURIComponent(r.id ?? r.key));
+  const hasExtra = !!(page.toggle || page.edit || page.actions?.length);
+  const extra = hasExtra ? (r: any) => (
+    <div className="flex items-center gap-2">
+      {page.toggle && (
+        <button onClick={() => mutate.mutate({ path: fill(page.toggle!.path, r), method: "PATCH", body: { [page.toggle!.field]: !get(r, page.toggle!.field) } })}
+          className={cx("relative h-5 w-9 rounded-full transition", get(r, page.toggle.field) ? "bg-brand" : "bg-white/15")} title={locale === "tr" ? "Aç / kapat" : "Toggle"}>
+          <span className={cx("absolute top-0.5 size-4 rounded-full bg-white transition", get(r, page.toggle.field) ? "left-[18px]" : "left-0.5")} />
+        </button>
+      )}
+      {page.edit && (
+        <>
+          <Input className="w-40" value={drafts[r.id ?? r.key] ?? JSON.stringify(get(r, page.edit.field) ?? "")} onChange={(e) => setDrafts({ ...drafts, [r.id ?? r.key]: e.target.value })} />
+          <Button variant="outline" onClick={() => {
+            const raw = drafts[r.id ?? r.key]; if (raw === undefined) return;
+            let value: unknown; try { value = page.edit!.as === "number" ? Number(raw) : JSON.parse(raw); } catch { setErr("invalid_json"); return; }
+            mutate.mutate({ path: fill(page.edit!.path, r), method: page.edit!.method, body: { [page.edit!.bodyKey ?? page.edit!.field]: value } });
+          }}>{locale === "tr" ? "Kaydet" : "Save"}</Button>
+        </>
+      )}
+      {page.actions?.filter((a) => !a.when || a.when(r)).map((a) => (
+        <Button key={a.path + l(a.label)} variant="outline" onClick={() => mutate.mutate({ path: fill(a.path, r), method: a.method, body: a.body ?? {} })}>{l(a.label)}</Button>
+      ))}
+    </div>
+  ) : undefined;
 
   const rows = page.paged ? query.data?.items ?? [] : query.data ?? [];
   const cols = (page.cols ?? []).filter((c) => !hidden.has(c.k));
@@ -46,6 +80,8 @@ export default function GenericPage({ params }: { params: Promise<{ slug: string
       <PageHeader title={l(page.label)} subtitle={l(page.group.label)}>
         {page.endpoint && <Input placeholder={locale === "tr" ? "Ara…" : "Search…"} value={q} onChange={(e) => { setQ(e.target.value); setP(1); }} className="w-64" />}
       </PageHeader>
+      {page.create && <div className="mb-4"><RequestForm title={l(page.create.title)} path={page.create.path} fields={page.create.fields} invalidate={[page.endpoint!]} /></div>}
+      {err && <p className="mb-2 text-[12px] text-bad">{err}</p>}
       {page.endpoint && page.cols ? (
         <>
           <div className="relative mb-2 flex items-center justify-end gap-1 text-[12px] text-muted">
@@ -62,7 +98,7 @@ export default function GenericPage({ params }: { params: Promise<{ slug: string
               </div>
             )}
           </div>
-          <DataTable cols={cols} rows={rows} loading={query.isLoading} onRow={page.detail ? (r) => router.push(page.detail + r.id) : undefined} />
+          <DataTable cols={cols} rows={rows} loading={query.isLoading} onRow={page.detail ? (r) => router.push(page.detail + r.id) : undefined} extra={extra} />
           {page.paged && query.data && <Pager page={p} pageSize={50} total={query.data.total} onPage={setP} />}
         </>
       ) : (

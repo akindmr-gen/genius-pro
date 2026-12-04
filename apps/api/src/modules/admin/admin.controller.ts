@@ -68,6 +68,10 @@ export class AdminController {
   // ── Entegrasyon ve sistem
   @Get("integration/apps") @RequirePerms("integration.read")
   apps() { return this.db.apiApp.findMany({ select: { id: true, name: true, keyPrefix: true, scopes: true, ipAllowlist: true, active: true, lastUsedAt: true, merchant: { select: { code: true, name: true } } } }); }
+  @Get("integration/webhook-endpoints") @RequirePerms("integration.read")
+  endpoints() { return this.db.webhookEndpoint.findMany({ select: { id: true, url: true, events: true, active: true, app: { select: { name: true, merchant: { select: { name: true } } } }, _count: { select: { deliveries: true } } } }); }
+  @Get("rules/screenings") @RequirePerms("risk.read")
+  screenings() { return this.db.screeningResult.findMany({ orderBy: [{ score: "desc" }, { createdAt: "desc" }], take: 300 }); }
   @Get("integration/requests") @RequirePerms("integration.read")
   requests() { return this.db.apiRequestLog.findMany({ take: 200, orderBy: { id: "desc" } }); }
   @Get("integration/webhooks/failed") @RequirePerms("integration.read")

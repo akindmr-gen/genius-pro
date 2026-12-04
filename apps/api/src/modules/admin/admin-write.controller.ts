@@ -71,6 +71,21 @@ export class AdminWriteController {
     return { id: ep.id, secret };
   }
 
+  @Post("integration/webhook-endpoints") @RequirePerms("integration.write")
+  createWebhookByBody(@Body() body: any, @CurrentUser() user: AuthUser) {
+    const { appId, ...rest } = body ?? {};
+    if (typeof appId !== "string") throw new BadRequestException("appId_required");
+    return this.createWebhook(appId, rest, user);
+  }
+
+  @Patch("integration/webhook-endpoints/:id") @RequirePerms("integration.write")
+  async toggleWebhook(@Param("id") id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) {
+    const { active } = parse(z.object({ active: z.boolean() }), body);
+    await this.db.webhookEndpoint.update({ where: { id }, data: { active } });
+    await this.audit.log({ actorId: user.id, action: "webhook.toggle", entityType: "WebhookEndpoint", entityId: id, after: { active } });
+    return { ok: true };
+  }
+
   @Post("integration/webhooks/:deliveryId/retry") @RequirePerms("integration.write")
   async retry(@Param("deliveryId") id: string, @CurrentUser() user: AuthUser) {
     await this.db.webhookDelivery.update({ where: { id }, data: { attempts: 0, nextRetryAt: new Date() } });
@@ -78,11 +93,11 @@ export class AdminWriteController {
     return { ok: true };
   }
 
-  @Patch("integration/jobs/:key") @RequirePerms("integration.write")
-  async toggleJob(@Param("key") key: string, @Body() body: unknown, @CurrentUser() user: AuthUser) {
+  @Patch("integration/jobs/:id") @RequirePerms("integration.write")
+  async toggleJob(@Param("id") id: string, @Body() body: unknown, @CurrentUser() user: AuthUser) {
     const { active } = parse(z.object({ active: z.boolean() }), body);
-    await this.db.scheduledJob.update({ where: { key }, data: { active } });
-    await this.audit.log({ actorId: user.id, action: "job.toggle", entityType: "ScheduledJob", entityId: key, after: { active } });
+    await this.db.scheduledJob.update({ where: { id }, data: { active } });
+    await this.audit.log({ actorId: user.id, action: "job.toggle", entityType: "ScheduledJob", entityId: id, after: { active } });
     return { ok: true };
   }
 

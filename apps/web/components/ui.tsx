@@ -25,7 +25,7 @@ const tone: Record<string, string> = {
   info: "bg-dep/12 text-dep ring-dep/25", muted: "bg-white/5 text-muted ring-white/10", violet: "bg-wd/12 text-wd ring-wd/25",
 };
 const statusTone: Record<string, keyof typeof tone> = {
-  SUCCEEDED: "ok", MATCHED: "ok", ACTIVE: "ok", VERIFIED: "ok", ALLOWED: "ok", APPROVED: "ok", CLEAN: "ok",
+  SUCCEEDED: "ok", MATCHED: "ok", CLEAR: "ok", FALSE_POSITIVE: "ok", CONFIRMED: "bad", POTENTIAL: "warn", ACTIVE: "ok", VERIFIED: "ok", ALLOWED: "ok", APPROVED: "ok", CLEAN: "ok",
   FAILED: "bad", BLOCKED: "bad", REJECTED: "bad", CLOSED: "bad", INFECTED: "bad",
   PENDING: "warn", PARTIAL: "warn", AWAITING_FUNDS: "warn", SENT: "warn", TIMEOUT: "warn", PROCESSING: "warn", AWAITING_PROOF: "warn", REVIEW: "warn", IN_REVIEW: "warn", UNKNOWN: "warn", SUSPENDED: "warn",
   EXPIRED: "muted", CANCELLED: "muted", CREATED: "muted", NOT_CHECKED: "muted",

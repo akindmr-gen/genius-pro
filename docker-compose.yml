@@ -13,5 +13,35 @@ services:
   redis:
     image: redis:7-alpine
     ports: ["6379:6379"]
+
+  # Uygulama servisleri: `docker compose --profile app up -d --build`
+  migrate:
+    profiles: [app]
+    build: { context: ., target: api }
+    working_dir: /app/packages/db
+    command: sh -c "pnpm run deploy && pnpm run seed"
+    environment: &appenv
+      DATABASE_URL: postgresql://gp:gp@postgres:5432/genius_pro
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-change-me}
+      API_PORT: "4000"
+    depends_on: { postgres: { condition: service_healthy } }
+  api:
+    profiles: [app]
+    build: { context: ., target: api }
+    environment: *appenv
+    ports: ["4000:4000"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+  worker:
+    profiles: [app]
+    build: { context: ., target: api }
+    command: ["node", "dist/worker.js"]
+    environment: *appenv
+    depends_on: { migrate: { condition: service_completed_successfully } }
+  web:
+    profiles: [app]
+    build: { context: ., target: web, args: { API_INTERNAL_URL: "http://api:4000" } }
+    ports: ["3000:3000"]
+    depends_on: [api]
 volumes:
   pgdata:

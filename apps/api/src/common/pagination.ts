@@ -8,7 +8,11 @@ export const pageSchema = z.object({
 
 export function parse<T extends z.ZodTypeAny>(schema: T, input: unknown): z.infer<T> {
   const r = schema.safeParse(input);
-  if (!r.success) throw new BadRequestException(r.error.flatten());
+  if (!r.success) {
+    const f = r.error.flatten();
+    const fields = Object.keys(f.fieldErrors);
+    throw new BadRequestException({ message: `validation_failed${fields.length ? ": " + fields.join(", ") : ""}`, errors: f });
+  }
   return r.data;
 }
 
