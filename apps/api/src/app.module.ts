@@ -1,0 +1,23 @@
+import { Module } from "@nestjs/common";
+import { APP_GUARD } from "@nestjs/core";
+import { JwtModule } from "@nestjs/jwt";
+import { PrismaModule } from "./common/prisma.service";
+import { AuditService } from "./common/audit.service";
+import { AuthGuard } from "./common/auth";
+import { AuthController } from "./modules/auth/auth.controller";
+import { DashboardController } from "./modules/dashboard/dashboard.controller";
+import { TransactionsController } from "./modules/transactions/transactions.controller";
+import { CatalogController } from "./modules/catalog/catalog.controller";
+import { FinanceController } from "./modules/finance/finance.controller";
+import { ApprovalsController } from "./modules/approvals/approvals.controller";
+import { AdminController } from "./modules/admin/admin.controller";
+
+@Module({
+  imports: [
+    PrismaModule,
+    JwtModule.register({ global: true, secret: process.env.JWT_SECRET ?? "dev-secret", signOptions: { expiresIn: "12h" } }),
+  ],
+  controllers: [AuthController, DashboardController, TransactionsController, CatalogController, FinanceController, ApprovalsController, AdminController],
+  providers: [AuditService, { provide: APP_GUARD, useClass: AuthGuard }],
+})
+export class AppModule {}
