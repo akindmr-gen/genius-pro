@@ -30,8 +30,10 @@ export const NAV: Group[] = [
   { key: "tx", label: { tr: "İşlemler", en: "Transactions" }, icon: ArrowLeftRight, pages: [
     { slug: "transactions", label: { tr: "İşlemler", en: "Transactions" }, perm: "transactions.read", custom: true },
     { slug: "transactions/analysis", label: { tr: "İşlem analizi", en: "Analysis" }, perm: "transactions.read" },
-    { slug: "transactions/withdrawal-tracking", label: { tr: "Çekim takibi", en: "Withdrawal tracking" }, perm: "transactions.read" },
-    { slug: "transactions/withdrawal-refunds", label: { tr: "Çekim iadeleri", en: "Withdrawal refunds" }, perm: "transactions.read" },
+    { slug: "transactions/withdrawal-tracking", label: { tr: "Çekim takibi", en: "Withdrawal tracking" }, perm: "transactions.read", endpoint: "/payouts", paged: true,
+      cols: [created, c("number", "Çekim", "Payout", "mono"), c("merchant", "Üye işyeri", "Merchant"), c("paymentMethod", "Tip", "Type"), c("amount", "Tutar", "Amount", "money"), c("provider", "Sağlayıcı", "Provider"), c("attempts", "Deneme", "Attempts"), c("lastAttemptStatus", "Son deneme", "Last attempt", "badge"), status, c("reason", "Neden", "Reason")] },
+    { slug: "transactions/withdrawal-refunds", label: { tr: "Çekim iadeleri", en: "Withdrawal refunds" }, perm: "transactions.read", endpoint: "/payout-refunds",
+      cols: [c("createdAt", "Talep zamanı", "Requested", "date"), c("transaction.number", "Çekim", "Payout", "mono"), c("transaction.merchant.name", "Üye işyeri", "Merchant"), c("amount", "Tutar", "Amount", "money"), c("matched", "Eşleşen", "Matched", "money"), c("remaining", "Kalan", "Remaining", "money"), status] },
   ] },
   { key: "merchants", label: { tr: "Üye işyerleri", en: "Merchants" }, icon: Store, pages: [
     { slug: "merchants", label: { tr: "Üye işyerleri", en: "Merchants" }, perm: "merchants.read", endpoint: "/merchants", paged: true, detail: "/merchant/",

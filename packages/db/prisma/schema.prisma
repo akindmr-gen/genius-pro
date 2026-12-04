@@ -838,3 +838,32 @@ model Setting {
   updatedBy String?
   updatedAt DateTime @updatedAt
 }
+
+// ───────────────────────── Çekim takibi ─────────────────────────
+
+/// Bir çekimin sağlayıcıya her gönderim denemesi
+model PayoutAttempt {
+  id            String   @id @default(cuid())
+  transactionId String
+  attempt       Int
+  providerId    String
+  status        String   // SENT | ACCEPTED | REJECTED | TIMEOUT | SUCCEEDED | FAILED
+  reason        String?
+  createdAt     DateTime @default(now())
+
+  @@unique([transactionId, attempt])
+  @@index([createdAt])
+}
+
+/// Geri dönen (iade edilen) çekim: beklenen tutar banka hareketleriyle kısmen/tamamen eşleşir
+model PayoutRefund {
+  id            String   @id @default(cuid())
+  transactionId String   @unique
+  amount        Decimal  @db.Decimal(20, 4)
+  matched       Decimal  @default(0) @db.Decimal(20, 4)
+  status        String   @default("AWAITING_FUNDS") // AWAITING_FUNDS | PARTIAL | MATCHED | CLOSED
+  requestedById String?
+  lineIds       String[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}

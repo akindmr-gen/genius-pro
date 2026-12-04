@@ -114,11 +114,12 @@ async function main() {
       code, name, railId: rails[i % rails.length].id, groups: { create: { groupId: pGroup.id } },
       connections: { create: { name: "Üretim", baseUrl: `https://sandbox.${code.toLowerCase()}.example`, credentialsEnc: "enc:v1:demo" } },
     } });
-    for (let a = 0; a < 3; a++) {
+    const hasAccounts = (await db.providerAccount.count({ where: { providerId: p.id } })) > 0;
+    for (let a = 0; a < (hasAccounts ? 0 : 3); a++) {
       const bank = banks[(i + a) % banks.length];
       await db.providerAccount.create({ data: { providerId: p.id, bankId: bank.id, holderName: `${name} A.Ş.`, iban: fakeIban(bank.code), dailyLimit: D(2_000_000) } });
     }
-    await db.collateral.create({ data: { providerId: p.id, currency: "TRY", amount: D(500_000), commissionPercent: D(1.25) } });
+    if (!hasAccounts) await db.collateral.create({ data: { providerId: p.id, currency: "TRY", amount: D(500_000), commissionPercent: D(1.25) } });
     await ensureLedgerAccount(db, accountCodes.provider(code, "TRY"), { name: `${name} nakit`, type: "ASSET", ownerType: "PROVIDER", ownerId: p.id, currency: "TRY" });
     providers.push(p);
   }
@@ -177,6 +178,28 @@ async function main() {
           postings: transactionPostings({ type: tx.type, amount, fee, currency: "TRY", merchantCode: merchant.code, providerCode: provider.code }),
         });
       }
+    }
+  }
+
+
+  // ── Çekim denemeleri ve çekim iadeleri
+  if ((await db.payoutAttempt.count()) === 0) {
+    const wds = await db.transaction.findMany({ where: { type: "WITHDRAWAL" }, select: { id: true, status: true, providerId: true, createdAt: true } });
+    const reasons = ["Hesap kapalı", "Alıcı adı uyuşmuyor", "Zaman aşımı", "Limit aşıldı"];
+    for (const w of wds) {
+      const n = faker.number.int({ min: 1, max: 3 });
+      for (let a = 1; a <= n; a++) {
+        const last = a === n;
+        await db.payoutAttempt.create({ data: {
+          transactionId: w.id, attempt: a, providerId: w.providerId!, createdAt: new Date(w.createdAt.getTime() + a * 60000),
+          status: last ? (w.status === "SUCCEEDED" ? "SUCCEEDED" : w.status === "FAILED" ? "FAILED" : "SENT") : faker.helpers.arrayElement(["REJECTED", "TIMEOUT"]),
+          reason: last && w.status === "SUCCEEDED" ? null : faker.helpers.arrayElement(reasons),
+        } });
+      }
+    }
+    for (const w of (await db.transaction.findMany({ where: { type: "WITHDRAWAL", status: "SUCCEEDED" }, take: 6 }))) {
+      const matched = faker.helpers.arrayElement([D(0), w.amount.div(2).toDecimalPlaces(2), w.amount]);
+      await db.payoutRefund.create({ data: { transactionId: w.id, amount: w.amount, matched, status: matched.isZero() ? "AWAITING_FUNDS" : matched.eq(w.amount) ? "MATCHED" : "PARTIAL" } });
     }
   }
 
