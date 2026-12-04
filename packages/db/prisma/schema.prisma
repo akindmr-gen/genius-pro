@@ -1,0 +1,840 @@
+// Genius Pro — ödeme orkestrasyon platformu veri modeli
+// Para tutarları Decimal(20,4) olarak tutulur; float kullanılmaz.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────── Kimlik, yetki, denetim ─────────────────────────
+
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  name         String
+  passwordHash String
+  totpSecret   String?
+  locale       String     @default("tr")
+  status       UserStatus @default(ACTIVE)
+  lastLoginAt  DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  roles        UserRole[]
+  merchantId   String?    // üye işyeri kullanıcısı ise kapsamı
+  merchant     Merchant?  @relation(fields: [merchantId], references: [id])
+  sessions     Session[]
+  auditLogs    AuditLog[]
+  activities   UserActivity[]
+  approvalsRequested ApprovalRequest[] @relation("requestedBy")
+  approvalDecisions  ApprovalDecision[]
+}
+
+enum UserStatus {
+  ACTIVE
+  LOCKED
+  DISABLED
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  key         String           @unique
+  name        String
+  description String?
+  system      Boolean          @default(false)
+  permissions RolePermission[]
+  users       UserRole[]
+}
+
+model Permission {
+  id    String           @id @default(cuid())
+  key   String           @unique // ör. transactions.read, finance.adjust
+  group String
+  roles RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model UserRole {
+  userId String
+  roleId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ip        String?
+  userAgent String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+}
+
+model UserActivity {
+  id        BigInt   @id @default(autoincrement())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  action    String
+  path      String?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+/// Değişmez denetim kaydı: her satır bir öncekinin hash'ine bağlanır (hash zinciri).
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id])
+  action     String
+  entityType String
+  entityId   String?
+  before     Json?
+  after      Json?
+  ip         String?
+  prevHash   String?
+  hash       String
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+/// Dört göz onay şeması: hangi işlem kaç onay gerektirir.
+model ApprovalScheme {
+  id            String            @id @default(cuid())
+  key           String            @unique // ör. withdrawal.large, finance.adjustment
+  name          String
+  requiredCount Int               @default(1)
+  thresholdAmt  Decimal?          @db.Decimal(20, 4)
+  roleKeys      String[]
+  active        Boolean           @default(true)
+  requests      ApprovalRequest[]
+}
+
+model ApprovalRequest {
+  id          String             @id @default(cuid())
+  schemeId    String
+  scheme      ApprovalScheme     @relation(fields: [schemeId], references: [id])
+  entityType  String
+  entityId    String
+  payload     Json
+  status      ApprovalStatus     @default(PENDING)
+  requestedById String
+  requestedBy User               @relation("requestedBy", fields: [requestedById], references: [id])
+  decisions   ApprovalDecision[]
+  createdAt   DateTime           @default(now())
+  resolvedAt  DateTime?
+
+  @@index([status, createdAt])
+}
+
+model ApprovalDecision {
+  id        String          @id @default(cuid())
+  requestId String
+  request   ApprovalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User            @relation(fields: [userId], references: [id])
+  approve   Boolean
+  note      String?
+  createdAt DateTime        @default(now())
+
+  @@unique([requestId, userId])
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+// ───────────────────────── Üye işyerleri ─────────────────────────
+
+model MerchantGroup {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  merchants Merchant[]
+}
+
+model Merchant {
+  id          String          @id @default(cuid())
+  code        String          @unique
+  name        String
+  legalName   String?
+  taxNo       String?
+  countryCode String          @default("TR")
+  status      EntityStatus    @default(ACTIVE)
+  kycStatus   KycStatus       @default(PENDING)
+  groupId     String?
+  group       MerchantGroup?  @relation(fields: [groupId], references: [id])
+  fees        MerchantFee[]
+  domains     MerchantDomain[]
+  apiApps     ApiApp[]
+  users       User[]
+  transactions Transaction[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+}
+
+enum EntityStatus {
+  ACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+enum KycStatus {
+  PENDING
+  IN_REVIEW
+  VERIFIED
+  REJECTED
+}
+
+model MerchantFee {
+  id            String          @id @default(cuid())
+  merchantId    String
+  merchant      Merchant        @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  txType        TransactionType
+  paymentMethod String?
+  currency      String          @default("TRY")
+  percent       Decimal         @db.Decimal(8, 4)
+  fixed         Decimal         @default(0) @db.Decimal(20, 4)
+  minFee        Decimal?        @db.Decimal(20, 4)
+  validFrom     DateTime        @default(now())
+  validTo       DateTime?
+}
+
+/// Üye işyerinin dönüş (callback / redirect) için izinli alan adları
+model MerchantDomain {
+  id         String   @id @default(cuid())
+  merchantId String
+  merchant   Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  domain     String
+  verified   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@unique([merchantId, domain])
+}
+
+// ───────────────────────── Sağlayıcılar ─────────────────────────
+
+model ProviderGroup {
+  id        String            @id @default(cuid())
+  name      String            @unique
+  providers ProviderGroupMember[]
+}
+
+model ProviderGroupMember {
+  groupId    String
+  providerId String
+  group      ProviderGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  provider   Provider      @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, providerId])
+}
+
+model Provider {
+  id           String                @id @default(cuid())
+  code         String                @unique
+  name         String
+  status       EntityStatus          @default(ACTIVE)
+  railId       String?
+  rail         PaymentRail?          @relation(fields: [railId], references: [id])
+  groups       ProviderGroupMember[]
+  connections  ProviderConnection[]
+  accounts     ProviderAccount[]
+  collaterals  Collateral[]
+  withdrawalRequests ProviderWithdrawalRequest[]
+  gatewayLogs  GatewayLog[]
+  transactions Transaction[]
+  contacts     ProviderContact[]
+  createdAt    DateTime              @default(now())
+}
+
+/// Ödeme altyapıları (havale/EFT, FAST, kart, cüzdan vb.)
+model PaymentRail {
+  id        String     @id @default(cuid())
+  key       String     @unique
+  name      String
+  providers Provider[]
+}
+
+/// Sağlayıcı API bağlantıları (kimlik bilgileri şifreli saklanır)
+model ProviderConnection {
+  id            String   @id @default(cuid())
+  providerId    String
+  provider      Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  name          String
+  baseUrl       String
+  credentialsEnc String  // KMS / uygulama anahtarıyla şifrelenmiş
+  active        Boolean  @default(true)
+  lastHealthAt  DateTime?
+  lastHealthOk  Boolean?
+}
+
+/// Sağlayıcıya ait tahsilat hesapları (şirket banka hesapları)
+model ProviderAccount {
+  id          String        @id @default(cuid())
+  providerId  String
+  provider    Provider      @relation(fields: [providerId], references: [id])
+  bankId      String?
+  bank        Bank?         @relation(fields: [bankId], references: [id])
+  holderName  String
+  iban        String        @unique
+  currency    String        @default("TRY")
+  dailyLimit  Decimal?      @db.Decimal(20, 4)
+  status      EntityStatus  @default(ACTIVE)
+  transactions Transaction[]
+  statementLines BankStatementLine[]
+}
+
+model ProviderContact {
+  id         String   @id @default(cuid())
+  providerId String
+  provider   Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  name       String
+  role       String?
+  email      String?
+  phone      String?
+}
+
+model Collateral {
+  id         String   @id @default(cuid())
+  providerId String
+  provider   Provider @relation(fields: [providerId], references: [id])
+  currency   String
+  amount     Decimal  @db.Decimal(20, 4)
+  commissionPercent Decimal @db.Decimal(8, 4)
+  note       String?
+  createdAt  DateTime @default(now())
+}
+
+model ProviderWithdrawalRequest {
+  id         String        @id @default(cuid())
+  providerId String
+  provider   Provider      @relation(fields: [providerId], references: [id])
+  amount     Decimal       @db.Decimal(20, 4)
+  currency   String
+  status     ApprovalStatus @default(PENDING)
+  createdAt  DateTime      @default(now())
+}
+
+/// Ağ geçidi istek/yanıt kayıtları (hassas alanlar maskelenir)
+model GatewayLog {
+  id            BigInt   @id @default(autoincrement())
+  providerId    String
+  provider      Provider @relation(fields: [providerId], references: [id])
+  transactionId String?
+  direction     String   // OUT | IN
+  endpoint      String
+  statusCode    Int?
+  durationMs    Int?
+  request       Json?
+  response      Json?
+  createdAt     DateTime @default(now())
+
+  @@index([providerId, createdAt])
+  @@index([transactionId])
+}
+
+// ───────────────────────── İşlemler ─────────────────────────
+
+enum TransactionType {
+  DEPOSIT
+  WITHDRAWAL
+}
+
+enum TransactionStatus {
+  CREATED
+  PENDING
+  PROCESSING
+  AWAITING_PROOF
+  SUCCEEDED
+  FAILED
+  EXPIRED
+  CANCELLED
+  REFUNDED
+  RETURNED
+  UNKNOWN
+}
+
+enum RiskStatus {
+  NOT_CHECKED
+  ALLOWED
+  REVIEW
+  BLOCKED
+}
+
+model Transaction {
+  id             String            @id @default(cuid())
+  number         BigInt            @unique @default(autoincrement())
+  type           TransactionType
+  status         TransactionStatus @default(CREATED)
+  riskStatus     RiskStatus        @default(NOT_CHECKED)
+  riskScore      Int?
+  amount         Decimal           @db.Decimal(20, 4)
+  feeAmount      Decimal           @default(0) @db.Decimal(20, 4)
+  currency       String            @default("TRY")
+  paymentMethod  String            @default("BANK_TRANSFER")
+  merchantId     String
+  merchant       Merchant          @relation(fields: [merchantId], references: [id])
+  providerId     String?
+  provider       Provider?         @relation(fields: [providerId], references: [id])
+  accountId      String?
+  account        ProviderAccount?  @relation(fields: [accountId], references: [id])
+  merchantRef    String
+  providerRef    String?
+  customerName   String
+  customerIban   String?
+  customerRef    String?           // üye işyerindeki son kullanıcı kimliği
+  assigneeId     String?           // görevi üstlenen operatör
+  expiresAt      DateTime?
+  completedAt    DateTime?
+  lastCheckedAt  DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  events         TransactionEvent[]
+  refunds        Refund[]
+  screenings     ScreeningResult[]
+  riskAssessments RiskAssessment[]
+  journalEntries JournalEntry[]
+  matches        StatementMatch[]
+
+  @@unique([merchantId, merchantRef])
+  @@index([createdAt])
+  @@index([status, type, createdAt])
+  @@index([providerId, createdAt])
+  @@index([customerIban])
+}
+
+/// İşlem durum geçmişi (durum makinesinin her adımı)
+model TransactionEvent {
+  id            BigInt             @id @default(autoincrement())
+  transactionId String
+  transaction   Transaction        @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  fromStatus    TransactionStatus?
+  toStatus      TransactionStatus
+  actorId       String?
+  source        String             // system | provider | operator | merchant
+  note          String?
+  data          Json?
+  createdAt     DateTime           @default(now())
+
+  @@index([transactionId, createdAt])
+}
+
+model Refund {
+  id            String         @id @default(cuid())
+  transactionId String
+  transaction   Transaction    @relation(fields: [transactionId], references: [id])
+  amount        Decimal        @db.Decimal(20, 4)
+  reason        String
+  initiatedBy   String         // merchant | gateway | bank
+  status        ApprovalStatus @default(PENDING)
+  createdAt     DateTime       @default(now())
+}
+
+// ───────────────────────── Çift kayıtlı defter ─────────────────────────
+
+enum LedgerAccountType {
+  ASSET
+  LIABILITY
+  REVENUE
+  EXPENSE
+  EQUITY
+}
+
+/// Defter hesabı: her üye işyeri / sağlayıcı / platform için para birimi bazında
+model LedgerAccount {
+  id        String            @id @default(cuid())
+  code      String            @unique // ör. MERCHANT:M001:TRY:AVAILABLE
+  name      String
+  type      LedgerAccountType
+  ownerType String            // MERCHANT | PROVIDER | PLATFORM
+  ownerId   String?
+  currency  String
+  postings  LedgerPosting[]
+  holds     BalanceHold[]
+  createdAt DateTime          @default(now())
+
+  @@index([ownerType, ownerId])
+}
+
+/// Yevmiye kaydı: postingler toplamı her zaman sıfırdır (borç = alacak)
+model JournalEntry {
+  id            String          @id @default(cuid())
+  kind          String          // DEPOSIT, WITHDRAWAL, FEE, TRANSFER, SETTLEMENT, ADJUSTMENT, REVERSAL
+  description   String?
+  transactionId String?
+  transaction   Transaction?    @relation(fields: [transactionId], references: [id])
+  reversalOfId  String?         @unique
+  reversalOf    JournalEntry?   @relation("reversal", fields: [reversalOfId], references: [id])
+  reversedBy    JournalEntry?   @relation("reversal")
+  postedById    String?
+  effectiveAt   DateTime        @default(now())
+  createdAt     DateTime        @default(now())
+  postings      LedgerPosting[]
+
+  @@index([kind, createdAt])
+}
+
+model LedgerPosting {
+  id        BigInt        @id @default(autoincrement())
+  entryId   String
+  entry     JournalEntry  @relation(fields: [entryId], references: [id])
+  accountId String
+  account   LedgerAccount @relation(fields: [accountId], references: [id])
+  // pozitif = borç (debit), negatif = alacak (credit)
+  amount    Decimal       @db.Decimal(20, 4)
+  currency  String
+  createdAt DateTime      @default(now())
+
+  @@index([accountId, createdAt])
+}
+
+model BalanceHold {
+  id         String        @id @default(cuid())
+  accountId  String
+  account    LedgerAccount @relation(fields: [accountId], references: [id])
+  amount     Decimal       @db.Decimal(20, 4)
+  reason     String
+  releasedAt DateTime?
+  createdAt  DateTime      @default(now())
+}
+
+model Settlement {
+  id          String         @id @default(cuid())
+  ownerType   String         // MERCHANT | PROVIDER
+  ownerId     String
+  currency    String
+  periodStart DateTime
+  periodEnd   DateTime
+  gross       Decimal        @db.Decimal(20, 4)
+  fees        Decimal        @db.Decimal(20, 4)
+  net         Decimal        @db.Decimal(20, 4)
+  status      ApprovalStatus @default(PENDING)
+  journalEntryId String?
+  createdAt   DateTime       @default(now())
+}
+
+/// Defter adımında takılan işler (ör. bakiye yetersiz, hesap eksik)
+model StuckLedgerStep {
+  id            String   @id @default(cuid())
+  transactionId String?
+  step          String
+  error         String
+  attempts      Int      @default(0)
+  resolvedAt    DateTime?
+  createdAt     DateTime @default(now())
+}
+
+// ───────────────────────── Mutabakat ─────────────────────────
+
+model ReconPeriod {
+  id         String       @id @default(cuid())
+  providerId String?
+  start      DateTime
+  end        DateTime
+  status     String       @default("OPEN") // OPEN | MATCHING | CLOSED
+  summary    Json?
+  createdAt  DateTime     @default(now())
+}
+
+/// Banka hesap hareketi (ekstre satırı)
+model BankStatementLine {
+  id          String           @id @default(cuid())
+  accountId   String
+  account     ProviderAccount  @relation(fields: [accountId], references: [id])
+  bookedAt    DateTime
+  amount      Decimal          @db.Decimal(20, 4)
+  currency    String
+  counterName String?
+  counterIban String?
+  description String?
+  externalRef String?
+  category    String?          // hareket sınıflandırma sonucu
+  status      String           @default("UNMATCHED") // UNMATCHED | SUGGESTED | MATCHED | SUSPENSE | IGNORED
+  matches     StatementMatch[]
+  createdAt   DateTime         @default(now())
+
+  @@unique([accountId, externalRef])
+  @@index([status, bookedAt])
+}
+
+model StatementMatch {
+  id            String            @id @default(cuid())
+  lineId        String
+  line          BankStatementLine @relation(fields: [lineId], references: [id])
+  transactionId String
+  transaction   Transaction       @relation(fields: [transactionId], references: [id])
+  score         Int
+  confirmed     Boolean           @default(false)
+  confirmedById String?
+  createdAt     DateTime          @default(now())
+}
+
+model ReconException {
+  id         String   @id @default(cuid())
+  kind       String   // AMOUNT_MISMATCH | MISSING_IN_BANK | MISSING_IN_SYSTEM | DUPLICATE
+  refType    String
+  refId      String
+  detail     Json?
+  resolvedAt DateTime?
+  createdAt  DateTime @default(now())
+}
+
+model IntegrityCheck {
+  id        String   @id @default(cuid())
+  key       String
+  ok        Boolean
+  detail    Json?
+  runAt     DateTime @default(now())
+}
+
+model ExportJob {
+  id          String   @id @default(cuid())
+  requestedBy String
+  kind        String
+  params      Json
+  status      String   @default("QUEUED")
+  fileUrl     String?
+  createdAt   DateTime @default(now())
+  finishedAt  DateTime?
+}
+
+// ───────────────────────── Kurallar, risk, yaptırım ─────────────────────────
+
+model RoutingRule {
+  id         String   @id @default(cuid())
+  name       String
+  priority   Int
+  conditions Json     // { merchantGroup, amountMin, amountMax, method, ... }
+  targets    Json     // [{ providerId, weight }]
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+}
+
+model RiskRule {
+  id         String   @id @default(cuid())
+  key        String   @unique
+  name       String
+  expression Json     // kural motoru ifadesi
+  action     RiskStatus
+  score      Int      @default(0)
+  active     Boolean  @default(true)
+}
+
+model RiskAssessment {
+  id            String      @id @default(cuid())
+  transactionId String
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  score         Int
+  decision      RiskStatus
+  hits          Json
+  createdAt     DateTime    @default(now())
+}
+
+model SanctionsList {
+  id        String           @id @default(cuid())
+  source    String           @unique // UN, EU, OFAC, MASAK...
+  updatedAt DateTime         @updatedAt
+  entries   SanctionsEntry[]
+}
+
+model SanctionsEntry {
+  id      String        @id @default(cuid())
+  listId  String
+  list    SanctionsList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  name    String
+  aliases String[]
+  country String?
+  dob     String?
+
+  @@index([name])
+}
+
+model ScreeningResult {
+  id            String      @id @default(cuid())
+  transactionId String?
+  transaction   Transaction? @relation(fields: [transactionId], references: [id])
+  subjectName   String
+  matchedEntryId String?
+  score         Int
+  decision      String      // CLEAR | POTENTIAL | CONFIRMED | FALSE_POSITIVE
+  reviewedById  String?
+  createdAt     DateTime    @default(now())
+}
+
+// ───────────────────────── Referans verileri ─────────────────────────
+
+model Country {
+  code     String @id // ISO-3166 alpha-2
+  name     String
+  currency String?
+}
+
+model Bank {
+  id       String            @id @default(cuid())
+  code     String            @unique // EFT kodu
+  name     String
+  swift    String?
+  branches BankBranch[]
+  accounts ProviderAccount[]
+}
+
+model BankBranch {
+  id     String @id @default(cuid())
+  bankId String
+  bank   Bank   @relation(fields: [bankId], references: [id], onDelete: Cascade)
+  code   String
+  name   String
+  city   String?
+
+  @@unique([bankId, code])
+}
+
+model CardBin {
+  bin      String @id
+  scheme   String
+  type     String
+  issuer   String?
+  country  String?
+}
+
+model IbanRule {
+  countryCode String @id
+  length      Int
+  pattern     String
+}
+
+model FxRate {
+  id        String   @id @default(cuid())
+  base      String
+  quote     String
+  rate      Decimal  @db.Decimal(20, 8)
+  source    String
+  asOf      DateTime
+
+  @@unique([base, quote, asOf])
+}
+
+model Holiday {
+  id          String   @id @default(cuid())
+  countryCode String
+  date        DateTime @db.Date
+  name        String
+
+  @@unique([countryCode, date])
+}
+
+// ───────────────────────── Entegrasyon ─────────────────────────
+
+model ApiApp {
+  id         String    @id @default(cuid())
+  merchantId String?
+  merchant   Merchant? @relation(fields: [merchantId], references: [id])
+  name       String
+  keyPrefix  String    @unique
+  keyHash    String
+  scopes     String[]
+  ipAllowlist String[]
+  active     Boolean   @default(true)
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+  requests   ApiRequestLog[]
+  webhooks   WebhookEndpoint[]
+}
+
+model ApiRequestLog {
+  id         BigInt   @id @default(autoincrement())
+  appId      String?
+  app        ApiApp?  @relation(fields: [appId], references: [id])
+  method     String
+  path       String
+  statusCode Int
+  durationMs Int
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([appId, createdAt])
+}
+
+model WebhookEndpoint {
+  id        String            @id @default(cuid())
+  appId     String
+  app       ApiApp            @relation(fields: [appId], references: [id], onDelete: Cascade)
+  url       String
+  secret    String
+  events    String[]
+  active    Boolean           @default(true)
+  deliveries WebhookDelivery[]
+}
+
+model WebhookDelivery {
+  id          String          @id @default(cuid())
+  endpointId  String
+  endpoint    WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  event       String
+  payload     Json
+  attempts    Int             @default(0)
+  lastStatus  Int?
+  nextRetryAt DateTime?
+  deliveredAt DateTime?
+  createdAt   DateTime        @default(now())
+
+  @@index([deliveredAt, nextRetryAt])
+}
+
+model NotificationLog {
+  id        String   @id @default(cuid())
+  channel   String   // EMAIL | TELEGRAM
+  recipient String
+  subject   String?
+  body      String
+  status    String
+  createdAt DateTime @default(now())
+}
+
+model FileScan {
+  id        String   @id @default(cuid())
+  fileName  String
+  sha256    String
+  result    String   // CLEAN | INFECTED | ERROR
+  createdAt DateTime @default(now())
+}
+
+model ScheduledJob {
+  id        String    @id @default(cuid())
+  key       String    @unique
+  cron      String
+  active    Boolean   @default(true)
+  lastRunAt DateTime?
+  lastOk    Boolean?
+}
+
+// ───────────────────────── Ayarlar ─────────────────────────
+
+model Setting {
+  key       String   @id // ör. payment.deposit.expiryMinutes
+  group     String
+  value     Json
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+}
