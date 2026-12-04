@@ -41,8 +41,8 @@ async function main() {
   const perms = await db.permission.findMany();
   const roleDefs = [
     { key: "super_admin", name: "Süper yönetici", match: () => true },
-    { key: "operator", name: "Operasyon", match: (k: string) => /^(dashboard|transactions|operations|merchants\.read|providers\.read)/.test(k) },
-    { key: "finance", name: "Finans", match: (k: string) => /^(dashboard|finance|recon|reports|transactions\.read)/.test(k) },
+    { key: "operator", name: "Operasyon", match: (k: string) => /^(dashboard|transactions|operations|merchants\.read|providers\.read|approvals)/.test(k) },
+    { key: "finance", name: "Finans", match: (k: string) => /^(dashboard|finance|recon|reports|transactions\.read|approvals)/.test(k) },
     { key: "compliance", name: "Uyum / risk", match: (k: string) => /^(dashboard|risk|sanctions|transactions\.read|audit)/.test(k) },
     { key: "auditor", name: "Denetçi (salt okunur)", match: (k: string) => k.endsWith(".read") },
   ];
@@ -201,6 +201,25 @@ async function main() {
       const matched = faker.helpers.arrayElement([D(0), w.amount.div(2).toDecimalPlaces(2), w.amount]);
       await db.payoutRefund.create({ data: { transactionId: w.id, amount: w.amount, matched, status: matched.isZero() ? "AWAITING_FUNDS" : matched.eq(w.amount) ? "MATCHED" : "PARTIAL" } });
     }
+  }
+
+
+  // ── Banka hareketleri, eşleştirme önerileri, askı ve istisnalar
+  if ((await db.bankStatementLine.count()) === 0) {
+    const deps = await db.transaction.findMany({ where: { type: "DEPOSIT", status: { in: ["SUCCEEDED", "EXPIRED"] }, accountId: { not: null } }, take: 60, orderBy: { createdAt: "desc" } });
+    for (const [i, t] of deps.entries()) {
+      const kind = i % 6; // 0-2 eşleşmiş, 3 öneri, 4 eşleşmemiş, 5 askı
+      const line = await db.bankStatementLine.create({ data: {
+        accountId: t.accountId!, bookedAt: new Date(t.createdAt.getTime() + 90_000), amount: kind === 4 ? t.amount.add(13) : t.amount, currency: t.currency,
+        counterName: kind === 5 ? faker.person.fullName() : t.customerName, counterIban: t.customerIban, description: kind === 5 ? "Açıklamasız havale" : `Ödeme ${t.merchantRef}`,
+        externalRef: `BNK-${faker.string.alphanumeric(10).toUpperCase()}`, category: "INCOMING_TRANSFER",
+        status: kind <= 2 ? "MATCHED" : kind === 3 ? "SUGGESTED" : kind === 4 ? "UNMATCHED" : "SUSPENSE",
+      } });
+      if (kind <= 3) await db.statementMatch.create({ data: { lineId: line.id, transactionId: t.id, score: kind <= 2 ? 100 : faker.number.int({ min: 62, max: 88 }), confirmed: kind <= 2 } });
+      if (kind === 4) await db.reconException.create({ data: { kind: "AMOUNT_MISMATCH", refType: "BankStatementLine", refId: line.id, detail: { expected: t.amount.toString(), actual: line.amount.toString(), transactionId: t.id, severity: "warning", currency: t.currency } } });
+    }
+    const wd = await db.transaction.findFirst({ where: { type: "WITHDRAWAL", status: "SUCCEEDED" } });
+    if (wd) await db.reconException.create({ data: { kind: "MISSING_IN_BANK", refType: "Transaction", refId: wd.id, detail: { amount: wd.amount.toString(), severity: "critical", currency: wd.currency } } });
   }
 
   // ── Onay şemaları, ayarlar, zamanlanmış görevler

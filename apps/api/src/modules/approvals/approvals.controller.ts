@@ -30,6 +30,10 @@ export class ApprovalsController {
       const req = await tx.approvalRequest.findUniqueOrThrow({ where: { id }, include: { scheme: true, decisions: true } });
       if (req.status !== "PENDING") throw new BadRequestException("already_resolved");
       if (req.requestedById === user.id) throw new ForbiddenException("four_eyes_self_approval");
+      if (req.scheme.roleKeys.length) {
+        const roles = await tx.userRole.findMany({ where: { userId: user.id }, include: { role: true } });
+        if (!roles.some((r) => req.scheme.roleKeys.includes(r.role.key))) throw new ForbiddenException("role_not_allowed_for_scheme");
+      }
       await tx.approvalDecision.create({ data: { requestId: id, userId: user.id, approve, note } });
       if (!approve) return tx.approvalRequest.update({ where: { id }, data: { status: "REJECTED", resolvedAt: new Date() } });
       if (req.decisions.filter((d) => d.approve).length + 1 < req.scheme.requiredCount) return req;
@@ -41,7 +45,7 @@ export class ApprovalsController {
   }
 
   /** Onaylanan talebin etkisini uygular */
-  private async execute(tx: Prisma.TransactionClient, req: { entityType: string; entityId: string; payload: any }, user: AuthUser) {
+  private async execute(tx: Prisma.TransactionClient, req: { id: string; entityType: string; entityId: string; payload: any }, user: AuthUser) {
     const p = req.payload;
     if (req.entityType === "Adjustment") {
       const amt = new Prisma.Decimal(p.amount);
@@ -50,6 +54,11 @@ export class ApprovalsController {
     } else if ((req.entityType === "Merchant" || req.entityType === "Provider") && p.action === "close") {
       if (req.entityType === "Merchant") await tx.merchant.update({ where: { id: req.entityId }, data: { status: "CLOSED" } });
       else await tx.provider.update({ where: { id: req.entityId }, data: { status: "CLOSED" } });
+    } else if (req.entityType === "Intake" && p.action === "reopen") {
+      await tx.intakeEvent.create({ data: { direction: p.direction, action: "REOPEN", reason: p.reason, actorId: user.id, approvalId: req.id } });
+    } else if (req.entityType === "SuspenseRefund") {
+      // TODO(faz-3): sağlayıcıya ödeme talimatı kuyruğa alınır
+      await tx.bankStatementLine.update({ where: { id: req.entityId }, data: { status: "REFUNDED" } });
     } else if (req.entityType === "Refund") {
       await tx.refund.update({ where: { id: req.entityId }, data: { status: "APPROVED" } });
       // TODO(faz-2): sağlayıcıya iade çağrısı + iade yevmiye kaydı (kuyruk işçisi)

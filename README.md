@@ -37,6 +37,6 @@ Tüm örnek veriler kurgusaldır; IBAN'lar kurgusal banka kodlarıyla üretilir.
 ## Yol haritası
 
 1. ✅ İskelet, veri modeli, giriş/yetki, menü, ana sayfa, işlemler, onaylar
-2. İşlem iş akışları: iade, çekim takibi, analiz; üye işyeri/sağlayıcı düzenleme ekranları
-3. Operasyon (canlı izleme, hareket eşleştirme, askıdaki paralar), finans (transfer, hesaplaşma), mutabakat ve dışa aktarım
+2. ✅ Üye işyeri/sağlayıcı detayı, çekim takibi ve iadeleri, canlı izleme, yatırım kabulü durdurma, hareket eşleştirme, istisnalar, askıdaki paralar, liste dışa aktarma/sütun seçici
+3. Finans (transfer, hesaplaşma, komisyon tahsilatı), mutabakat dönemleri, raporlar, işlem analizi
 4. Risk motoru, yaptırım taraması, webhook/kuyruk işçileri, 2FA, ayar düzenleme

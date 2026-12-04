@@ -867,3 +867,18 @@ model PayoutRefund {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 }
+
+// ───────────────────────── Yatırım kabulü (acil durdurma) ─────────────────────────
+
+/// Yeni işlem kabulünün durdurulması / yeniden açılması. Durdurma anında, yeniden açma onaylıdır.
+model IntakeEvent {
+  id          String   @id @default(cuid())
+  direction   String   // DEPOSIT | WITHDRAWAL | ALL
+  action      String   // STOP | REOPEN
+  reason      String
+  actorId     String
+  approvalId  String?
+  createdAt   DateTime @default(now())
+
+  @@index([direction, createdAt])
+}
