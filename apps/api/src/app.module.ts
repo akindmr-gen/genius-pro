@@ -11,13 +11,14 @@ import { CatalogController } from "./modules/catalog/catalog.controller";
 import { FinanceController } from "./modules/finance/finance.controller";
 import { ApprovalsController } from "./modules/approvals/approvals.controller";
 import { AdminController } from "./modules/admin/admin.controller";
+import { OrgsController } from "./modules/orgs/orgs.controller";
 
 @Module({
   imports: [
     PrismaModule,
     JwtModule.register({ global: true, secret: process.env.JWT_SECRET ?? "dev-secret", signOptions: { expiresIn: "12h" } }),
   ],
-  controllers: [AuthController, DashboardController, TransactionsController, CatalogController, FinanceController, ApprovalsController, AdminController],
+  controllers: [AuthController, DashboardController, TransactionsController, CatalogController, FinanceController, ApprovalsController, AdminController, OrgsController],
   providers: [AuditService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}

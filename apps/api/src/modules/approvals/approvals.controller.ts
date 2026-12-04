@@ -47,6 +47,9 @@ export class ApprovalsController {
       const amt = new Prisma.Decimal(p.amount);
       await postJournal(tx, { kind: "ADJUSTMENT", currency: p.currency, description: p.reason, postedById: user.id,
         postings: [{ accountCode: p.accountCode, amount: amt }, { accountCode: p.counterCode, amount: amt.neg() }] });
+    } else if ((req.entityType === "Merchant" || req.entityType === "Provider") && p.action === "close") {
+      if (req.entityType === "Merchant") await tx.merchant.update({ where: { id: req.entityId }, data: { status: "CLOSED" } });
+      else await tx.provider.update({ where: { id: req.entityId }, data: { status: "CLOSED" } });
     } else if (req.entityType === "Refund") {
       await tx.refund.update({ where: { id: req.entityId }, data: { status: "APPROVED" } });
       // TODO(faz-2): sağlayıcıya iade çağrısı + iade yevmiye kaydı (kuyruk işçisi)

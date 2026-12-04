@@ -1,6 +1,6 @@
 "use client";
 import { use, useState } from "react";
-import { notFound } from "next/navigation";
+import { notFound, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Construction } from "lucide-react";
 import { api } from "@/lib/api";
@@ -14,6 +14,7 @@ export default function GenericPage({ params }: { params: Promise<{ slug: string
   const { slug } = use(params);
   const page = findPage(slug.join("/"));
   const { l, locale } = useI18n();
+  const router = useRouter();
   const [p, setP] = useState(1);
   const [q, setQ] = useState("");
   const [endpointPath, endpointQs] = (page?.endpoint ?? "").split("?");
@@ -32,7 +33,7 @@ export default function GenericPage({ params }: { params: Promise<{ slug: string
       </PageHeader>
       {page.endpoint && page.cols ? (
         <>
-          <DataTable cols={page.cols} rows={rows} loading={query.isLoading} />
+          <DataTable cols={page.cols} rows={rows} loading={query.isLoading} onRow={page.detail ? (r) => router.push(page.detail + r.id) : undefined} />
           {page.paged && query.data && <Pager page={p} pageSize={50} total={query.data.total} onPage={setP} />}
         </>
       ) : (

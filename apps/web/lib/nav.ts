@@ -14,6 +14,8 @@ export interface Page {
   paged?: boolean;
   cols?: Col[];
   custom?: boolean;
+  /** Satıra tıklanınca gidilecek detay yolu öneki */
+  detail?: string;
 }
 export interface Group { key: string; label: L; icon: LucideIcon; pages: Page[] }
 
@@ -32,7 +34,7 @@ export const NAV: Group[] = [
     { slug: "transactions/withdrawal-refunds", label: { tr: "Çekim iadeleri", en: "Withdrawal refunds" }, perm: "transactions.read" },
   ] },
   { key: "merchants", label: { tr: "Üye işyerleri", en: "Merchants" }, icon: Store, pages: [
-    { slug: "merchants", label: { tr: "Üye işyerleri", en: "Merchants" }, perm: "merchants.read", endpoint: "/merchants", paged: true,
+    { slug: "merchants", label: { tr: "Üye işyerleri", en: "Merchants" }, perm: "merchants.read", endpoint: "/merchants", paged: true, detail: "/merchant/",
       cols: [code, name, c("group.name", "Grup", "Group"), c("kycStatus", "KYC", "KYC", "badge"), status, c("_count.transactions", "İşlem", "Tx"), created] },
     { slug: "merchants/fees", label: { tr: "Ücretler", en: "Fees" }, perm: "merchants.read", endpoint: "/merchant-fees",
       cols: [c("merchant.name", "Üye işyeri", "Merchant"), c("txType", "Tür", "Type", "badge"), c("percent", "Oran %", "Rate %", "mono"), c("fixed", "Sabit", "Fixed", "money"), c("validFrom", "Geçerlilik", "Valid from", "date")] },
@@ -40,7 +42,7 @@ export const NAV: Group[] = [
       cols: [c("merchant.name", "Üye işyeri", "Merchant"), c("domain", "Alan adı", "Domain", "mono"), c("verified", "Doğrulandı", "Verified", "bool"), created] },
   ] },
   { key: "providers", label: { tr: "Sağlayıcılar", en: "Providers" }, icon: Landmark, pages: [
-    { slug: "providers", label: { tr: "Sağlayıcılar", en: "Providers" }, perm: "providers.read", endpoint: "/providers",
+    { slug: "providers", label: { tr: "Sağlayıcılar", en: "Providers" }, perm: "providers.read", endpoint: "/providers", detail: "/provider/",
       cols: [code, name, c("rail.name", "Altyapı", "Rail"), status, c("_count.accounts", "Hesap", "Accounts"), c("_count.transactions", "İşlem", "Tx")] },
     { slug: "providers/connections", label: { tr: "Bağlantılar", en: "Connections" }, perm: "providers.read", endpoint: "/provider-connections",
       cols: [prov, name, c("baseUrl", "Adres", "Base URL", "mono"), c("active", "Aktif", "Active", "bool"), c("lastHealthAt", "Son kontrol", "Last check", "date")] },
