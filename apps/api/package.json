@@ -6,7 +6,8 @@
     "dev": "tsc-watch -p tsconfig.json --onSuccess \"node --env-file=../../.env dist/main.js\"",
     "start": "node --env-file-if-exists=../../.env dist/main.js",
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "worker": "node --env-file-if-exists=../../.env dist/worker.js"
   },
   "dependencies": {
     "@gp/db": "workspace:*",

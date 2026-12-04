@@ -6,6 +6,7 @@ import { AuditService } from "../../common/audit.service";
 import { AuthUser, CurrentUser, RequirePerms } from "../../common/auth";
 import { pageSchema, paged, parse } from "../../common/pagination";
 import { OPEN_STATUSES, canTransition } from "./state-machine";
+import { WebhookService } from "../../services/webhook.service";
 
 const MAX_DAYS = 92;
 const STATUSES = ["CREATED", "PENDING", "PROCESSING", "AWAITING_PROOF", "SUCCEEDED", "FAILED", "EXPIRED", "CANCELLED", "REFUNDED", "RETURNED", "UNKNOWN"] as const;
@@ -34,7 +35,7 @@ const refundSchema = z.object({ amount: z.coerce.number().positive(), reason: z.
 
 @Controller("transactions")
 export class TransactionsController {
-  constructor(private readonly db: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly db: PrismaService, private readonly audit: AuditService, private readonly webhooks: WebhookService) {}
 
   @Get()
   @RequirePerms("transactions.read")
@@ -125,6 +126,7 @@ export class TransactionsController {
       return tx.transaction.update({ where: { id }, data: { status } });
     });
     await this.audit.log({ actorId: user.id, action: "transaction.status", entityType: "Transaction", entityId: id, after: { status, note } });
+    await this.webhooks.enqueueTransaction(id);
     return updated;
   }
 
