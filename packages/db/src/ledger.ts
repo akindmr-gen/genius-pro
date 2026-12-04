@@ -54,6 +54,7 @@ export const accountCodes = {
   provider: (providerCode: string, cur: string) => `PROVIDER:${providerCode}:${cur}`,
   feeRevenue: (cur: string) => `PLATFORM:FEES:${cur}`,
   suspense: (cur: string) => `PLATFORM:SUSPENSE:${cur}`,
+  platformCash: (cur: string) => `PLATFORM:CASH:${cur}`,
 };
 
 /** Başarılı yatırım / çekim için standart kayıt şablonu */

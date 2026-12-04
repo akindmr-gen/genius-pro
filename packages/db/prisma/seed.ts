@@ -140,6 +140,7 @@ async function main() {
     merchants.push(m);
   }
   await ensureLedgerAccount(db, accountCodes.feeRevenue("TRY"), { name: "Komisyon geliri", type: "REVENUE", ownerType: "PLATFORM", currency: "TRY" });
+  await ensureLedgerAccount(db, "PLATFORM:CASH:TRY", { name: "Platform banka hesabı", type: "ASSET", ownerType: "PLATFORM", currency: "TRY" });
   await ensureLedgerAccount(db, accountCodes.suspense("TRY"), { name: "Askıdaki paralar", type: "LIABILITY", ownerType: "PLATFORM", currency: "TRY" });
 
   // ── İşlemler (son 30 gün)

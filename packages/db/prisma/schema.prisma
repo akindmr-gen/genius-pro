@@ -882,3 +882,35 @@ model IntakeEvent {
 
   @@index([direction, createdAt])
 }
+
+// ───────────────────────── Finans talepleri ─────────────────────────
+
+/// Üye işyerinin biriken bakiyesini kendi banka hesabına çekmesi
+model CollectionPayout {
+  id            String         @id @default(cuid())
+  merchantId    String
+  providerId    String
+  amount        Decimal        @db.Decimal(20, 4)
+  currency      String
+  toIban        String
+  note          String?
+  status        ApprovalStatus @default(PENDING)
+  approvalId    String?
+  journalEntryId String?
+  requestedById String
+  createdAt     DateTime       @default(now())
+}
+
+/// Platform komisyon gelirinin sağlayıcıdaki hesaptan platform hesabına alınması
+model CommissionCollection {
+  id            String         @id @default(cuid())
+  providerId    String
+  amount        Decimal        @db.Decimal(20, 4)
+  currency      String
+  note          String?
+  status        ApprovalStatus @default(PENDING)
+  approvalId    String?
+  journalEntryId String?
+  requestedById String
+  createdAt     DateTime       @default(now())
+}

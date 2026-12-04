@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Post, Query } from "@nestjs/common";
-import { Prisma, postJournal } from "@gp/db";
+import { Prisma, accountCodes, postJournal } from "@gp/db";
 import { z } from "zod";
 import { PrismaService } from "../../common/prisma.service";
 import { AuditService } from "../../common/audit.service";
@@ -35,7 +35,17 @@ export class ApprovalsController {
         if (!roles.some((r) => req.scheme.roleKeys.includes(r.role.key))) throw new ForbiddenException("role_not_allowed_for_scheme");
       }
       await tx.approvalDecision.create({ data: { requestId: id, userId: user.id, approve, note } });
-      if (!approve) return tx.approvalRequest.update({ where: { id }, data: { status: "REJECTED", resolvedAt: new Date() } });
+      if (!approve) {
+        const map: Record<string, () => Promise<unknown>> = {
+          CollectionPayout: () => tx.collectionPayout.update({ where: { id: req.entityId }, data: { status: "REJECTED" } }),
+          CommissionCollection: () => tx.commissionCollection.update({ where: { id: req.entityId }, data: { status: "REJECTED" } }),
+          Settlement: () => tx.settlement.update({ where: { id: req.entityId }, data: { status: "REJECTED" } }),
+          SuspenseRefund: () => tx.bankStatementLine.update({ where: { id: req.entityId }, data: { status: "SUSPENSE" } }),
+          Refund: () => tx.refund.update({ where: { id: req.entityId }, data: { status: "REJECTED" } }),
+        };
+        await map[req.entityType]?.();
+        return tx.approvalRequest.update({ where: { id }, data: { status: "REJECTED", resolvedAt: new Date() } });
+      }
       if (req.decisions.filter((d) => d.approve).length + 1 < req.scheme.requiredCount) return req;
       await this.execute(tx, req, user);
       return tx.approvalRequest.update({ where: { id }, data: { status: "APPROVED", resolvedAt: new Date() } });
@@ -56,6 +66,25 @@ export class ApprovalsController {
       else await tx.provider.update({ where: { id: req.entityId }, data: { status: "CLOSED" } });
     } else if (req.entityType === "Intake" && p.action === "reopen") {
       await tx.intakeEvent.create({ data: { direction: p.direction, action: "REOPEN", reason: p.reason, actorId: user.id, approvalId: req.id } });
+    } else if (req.entityType === "Transfer") {
+      // Kaynağın doğal bakiyesi azalır, hedefinki artar (sign: varlık +1, yükümlülük -1)
+      const amt = new Prisma.Decimal(p.amount).mul(-(p.sign ?? -1));
+      await postJournal(tx, { kind: "TRANSFER", currency: p.currency, description: p.description, postedById: user.id,
+        postings: [{ accountCode: p.fromCode, amount: amt }, { accountCode: p.toCode, amount: amt.neg() }] });
+    } else if (req.entityType === "CollectionPayout") {
+      const row = await tx.collectionPayout.findUniqueOrThrow({ where: { id: req.entityId } });
+      const [m, pr] = await Promise.all([tx.merchant.findUniqueOrThrow({ where: { id: row.merchantId } }), tx.provider.findUniqueOrThrow({ where: { id: row.providerId } })]);
+      const e = await postJournal(tx, { kind: "COLLECTION_PAYOUT", currency: row.currency, description: `Payout to ${row.toIban}`, postedById: user.id,
+        postings: [{ accountCode: accountCodes.merchant(m.code, row.currency), amount: row.amount }, { accountCode: accountCodes.provider(pr.code, row.currency), amount: row.amount.neg() }] });
+      await tx.collectionPayout.update({ where: { id: row.id }, data: { status: "APPROVED", journalEntryId: e.id } });
+    } else if (req.entityType === "CommissionCollection") {
+      const row = await tx.commissionCollection.findUniqueOrThrow({ where: { id: req.entityId } });
+      const pr = await tx.provider.findUniqueOrThrow({ where: { id: row.providerId } });
+      const e = await postJournal(tx, { kind: "COMMISSION_COLLECTION", currency: row.currency, postedById: user.id,
+        postings: [{ accountCode: accountCodes.platformCash(row.currency), amount: row.amount }, { accountCode: accountCodes.provider(pr.code, row.currency), amount: row.amount.neg() }] });
+      await tx.commissionCollection.update({ where: { id: row.id }, data: { status: "APPROVED", journalEntryId: e.id } });
+    } else if (req.entityType === "Settlement") {
+      await tx.settlement.update({ where: { id: req.entityId }, data: { status: "APPROVED" } });
     } else if (req.entityType === "SuspenseRefund") {
       // TODO(faz-3): sağlayıcıya ödeme talimatı kuyruğa alınır
       await tx.bankStatementLine.update({ where: { id: req.entityId }, data: { status: "REFUNDED" } });
